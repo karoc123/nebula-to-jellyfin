@@ -246,7 +246,7 @@ wheels = [
 
 [[package]]
 name = "nebula-to-jellyfin"
-version = "0.5.2"
+version = "0.5.3"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },

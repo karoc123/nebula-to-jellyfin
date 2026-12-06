@@ -1,6 +1,6 @@
 services:
   nebula-downloader:
-    image: ghcr.io/karoc123/nebula-to-jellyfin:v0.5.2
+    image: ghcr.io/karoc123/nebula-to-jellyfin:v0.5.3
     build: .
     restart: unless-stopped
     init: true
