@@ -133,15 +133,12 @@ def publish(config: Config, video: dict, channel: dict, work: Path) -> Path:
     write_nfo(
         show / "tvshow.nfo",
         "tvshow",
-        {
-            "title": channel["name"],
-            "plot": channel["description"],
-            "studio": "Nebula",
-        },
+        {"title": channel["name"], "plot": channel["description"], "studio": "Nebula"},
         channel["id"],
     )
     write_channel_artwork(config, channel)
     thumb = stem.with_name(stem.name + "-thumb.jpg")
+    nfo = stem.with_name(stem.name + ".nfo")
     fetch_image(video.get("thumb_url"), thumb)
     subtitles = list(work.glob("video.*.srt")) + list(work.glob("video.*.vtt"))
     if not subtitles:
@@ -151,7 +148,7 @@ def publish(config: Config, video: dict, channel: dict, work: Path) -> Path:
         shutil.copyfile(subtitle, stem.with_name(stem.name + suffix))
     date = datetime.fromisoformat(video["published_at"])
     write_nfo(
-        stem.with_name(stem.name + ".nfo"),
+        nfo,
         "episodedetails",
         {
             "title": video["title"],
@@ -172,7 +169,7 @@ def publish(config: Config, video: dict, channel: dict, work: Path) -> Path:
         # Same filesystem, atomic publication. A crash now leaves the receipt for recovery.
         source.replace(target)
     stamp = date.timestamp()
-    for path in [target, stem.with_name(stem.name + ".nfo"), thumb]:
+    for path in [target, nfo, thumb]:
         if path.exists():
             os.utime(path, (stamp, stamp))
     return target

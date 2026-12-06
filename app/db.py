@@ -19,6 +19,14 @@ DOWNLOAD_STATUSES = {
     "error": ("error",),
 }
 JOB_RETENTION = timedelta(days=7)
+RESET = "error=NULL,progress=0"
+# Download list action -> (status it applies to, change).
+ACTIONS = {
+    "retry-errors": ("error", f"status='queued',{RESET}"),
+    "remove-errors": ("error", f"status='available',{RESET}"),
+    "remove-queued": ("queued", f"status='available',{RESET}"),
+    "remove-done": ("done", "dismissed=1"),
+}
 
 
 def like(query: str) -> str:
@@ -127,21 +135,6 @@ class Database:
             # Publishing jobs retain their target path and continue without downloading.
 
     def update_video(self, video_id: str, **fields) -> None:
-        allowed = {
-            "title",
-            "description",
-            "published_at",
-            "duration",
-            "thumb_url",
-            "metadata_ready",
-            "status",
-            "progress",
-            "error",
-            "path_stem",
-            "target_path",
-        }
-        if not fields or fields.keys() - allowed:
-            raise ValueError("Invalid video update fields")
         fields["updated_at"] = now()
         columns = ",".join(f"{name}=?" for name in fields)
         self.execute(f"UPDATE videos SET {columns} WHERE id=?", (*fields.values(), video_id))
@@ -166,49 +159,23 @@ class Database:
                     (now(), identity),
                 )
 
-    def retry(self, identity: str) -> bool:
-        with self.connect() as conn:
-            return (
-                conn.execute(
-                    "UPDATE videos SET status='queued',error=NULL,progress=0,updated_at=? "
-                    "WHERE id=? AND status='error'",
-                    (now(), identity),
-                ).rowcount
-                == 1
-            )
-
-    def remove(self, identity: str) -> bool:
-        """Failed videos return to the catalog; finished videos stay done but are hidden."""
-        stamp = now()
-        with self.connect() as conn:
-            failed = conn.execute(
-                "UPDATE videos SET status='available',error=NULL,progress=0,updated_at=? "
-                "WHERE id=? AND status='error'",
-                (stamp, identity),
-            ).rowcount
-            done = conn.execute(
-                "UPDATE videos SET dismissed=1,updated_at=? WHERE id=? AND status='done'",
-                (stamp, identity),
-            ).rowcount
-            return failed + done == 1
-
-    def bulk(self, action: str, channel: str = "", query: str = "") -> int:
-        where, args = downloads_filter(channel, query)
-        statement = {
-            "retry-errors": "status='queued',error=NULL,progress=0",
-            "remove-errors": "status='available',error=NULL,progress=0",
-            "remove-done": "dismissed=1",
-            "remove-queued": "status='available',error=NULL,progress=0",
-        }[action]
-        status = {
-            "remove-done": "done",
-            "remove-queued": "queued",
-        }.get(action, "error")
+    def change(self, action: str, where: str, args: list) -> int:
+        status, statement = ACTIONS[action]
         with self.connect() as conn:
             return conn.execute(
                 f"UPDATE videos SET {statement},updated_at=? WHERE {where} AND status=?",
                 (now(), *args, status),
             ).rowcount
+
+    def retry(self, identity: str) -> bool:
+        return self.change("retry-errors", "id=?", [identity]) == 1
+
+    def remove(self, identity: str) -> bool:
+        """Failed videos return to the catalog; finished videos stay done but are hidden."""
+        return any(self.change(a, "id=?", [identity]) for a in ("remove-errors", "remove-done"))
+
+    def bulk(self, action: str, channel: str = "", query: str = "") -> int:
+        return self.change(action, *downloads_filter(channel, query))
 
     def prune_jobs(self) -> None:
         cutoff = (datetime.now(UTC) - JOB_RETENTION).isoformat()

@@ -31,6 +31,10 @@ def schedule_window(current: datetime, at: str, timezone: str) -> tuple[datetime
     return due.astimezone(UTC), next_run.astimezone(UTC)
 
 
+def schedule(db: Database, timezone: str) -> dict:
+    return db.setting("schedule", {"time": "04:00", "timezone": timezone})
+
+
 def enqueue_checks(db: Database) -> list[int]:
     return [
         db.enqueue("check", {"url": c["url"]}, f"check:{c['id']}")
@@ -40,8 +44,8 @@ def enqueue_checks(db: Database) -> list[int]:
 
 def tick(db: Database, timezone: str, current: datetime | None = None) -> None:
     current = current or datetime.now(UTC)
-    schedule = db.setting("schedule", {"time": "04:00", "timezone": timezone})
-    due, _ = schedule_window(current, schedule["time"], schedule["timezone"])
+    saved = schedule(db, timezone)
+    due, _ = schedule_window(current, saved["time"], saved["timezone"])
     last = db.setting("last_scheduled")
     if last and datetime.fromisoformat(last) >= due:
         return

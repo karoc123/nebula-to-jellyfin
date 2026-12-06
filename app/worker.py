@@ -134,12 +134,11 @@ class Worker:
                 if self.stop.is_set():
                     return
             receipt = library.prepare_receipt(work)
-            if not video["target_path"]:
-                target = video["path_stem"] + Path(receipt["media"]).suffix.lower()
-                self.db.update_video(identity, target_path=target, status="publishing")
-                video = self.db.video(identity)
-            else:
-                self.db.update_video(identity, status="publishing")
+            target = video["target_path"] or (
+                video["path_stem"] + Path(receipt["media"]).suffix.lower()
+            )
+            self.db.update_video(identity, target_path=target, status="publishing")
+            video = self.db.video(identity)
             library.publish(self.config, video, channel, work)
             # Keep the receipt until this commit succeeds.
             self.db.update_video(identity, status="done", progress=100, error=None)

@@ -7,7 +7,6 @@ import logging
 import tempfile
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
-from http.cookiejar import LoadError, MozillaCookieJar
 from importlib.metadata import version
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -24,9 +23,9 @@ from fastapi.responses import (
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import ingest, library, scheduler, worker
+from . import ingest, library, nebula, scheduler, worker
 from .config import OPTION_TYPES, Config, validate_options, validate_schedule
-from .db import DOWNLOAD_STATUSES, JOB_RETENTION, Database, downloads_filter, like
+from .db import ACTIONS, DOWNLOAD_STATUSES, JOB_RETENTION, Database, downloads_filter, like
 
 BASE_DIR = Path(__file__).parent
 log = logging.getLogger("app")
@@ -48,12 +47,7 @@ def save_cookies(config: Config, content: str) -> None:
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=config.data_dir) as temp:
             temp.write(content.strip() + "\n")
             temp.flush()
-            jar = MozillaCookieJar(temp.name)
-            try:
-                jar.load(ignore_discard=True, ignore_expires=True)
-            except (LoadError, ValueError) as exc:
-                raise ValueError("Expected a Netscape cookie file") from exc
-            if not any(c.domain.lstrip(".") in {"nebula.tv", "www.nebula.tv"} for c in jar):
+            if not nebula.cookies(temp.name):
                 raise ValueError("Cookie file has no Nebula cookies")
     with COOKIE_LOCK:
         if config.cookie_path.exists():
@@ -137,11 +131,10 @@ def create_app(config: Config | None = None, *, start_workers: bool = True) -> F
     application.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 
     def template_context(request: Request):
-        cfg = getattr(request.app.state, "config", None)
-        db = getattr(request.app.state, "db", None)
+        state = request.app.state
         return {
-            "cookies_saved": bool(cfg and cfg.cookie_path.exists()),
-            "paused": db.setting("paused") if db else None,
+            "cookies_saved": state.config.cookie_path.exists(),
+            "paused": state.db.setting("paused"),
         }
 
     templates = Jinja2Templates(
@@ -154,6 +147,15 @@ def create_app(config: Config | None = None, *, start_workers: bool = True) -> F
     def render(request: Request, name: str, **context):
         return templates.TemplateResponse(request, name, context)
 
+    def found(record: dict | None, what: str) -> dict:
+        if record is None:
+            raise HTTPException(404, f"{what} not found")
+        return record
+
+    def status_counts(db: Database, where: str, args: list) -> dict:
+        sql = f"SELECT status,count(*) AS n FROM videos WHERE {where} GROUP BY status"
+        return {row["status"]: row["n"] for row in db.rows(sql, args)}
+
     def channel_list(db: Database) -> list[dict]:
         return db.rows(
             "SELECT c.*,count(v.id) AS total,"
@@ -165,10 +167,7 @@ def create_app(config: Config | None = None, *, start_workers: bool = True) -> F
         )
 
     def next_check(request: Request) -> dict:
-        cfg = request.app.state.config
-        schedule = database(request).setting(
-            "schedule", {"time": "04:00", "timezone": cfg.timezone}
-        )
+        schedule = scheduler.schedule(database(request), request.app.state.config.timezone)
         _, next_run = scheduler.schedule_window(
             datetime.now(UTC), schedule["time"], schedule["timezone"]
         )
@@ -217,15 +216,8 @@ def create_app(config: Config | None = None, *, start_workers: bool = True) -> F
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
         for url in normalized:
-            database(request).enqueue(
-                kind,
-                {
-                    "url": url,
-                    "mode": mode,
-                    "latest": latest,
-                    "subscribed": subscribed,
-                },
-            )
+            payload = {"url": url, "mode": mode, "latest": latest, "subscribed": subscribed}
+            database(request).enqueue(kind, payload)
         return RedirectResponse("/activity?queued=1", 303)
 
     @application.get("/channels/{channel_id}", response_class=HTMLResponse)
@@ -237,18 +229,10 @@ def create_app(config: Config | None = None, *, start_workers: bool = True) -> F
         q: str = Query("", max_length=200),
     ):
         db = database(request)
-        record = db.channel(channel_id)
-        if record is None:
-            raise HTTPException(404, "Channel not found")
+        record = found(db.channel(channel_id), "Channel")
         if status not in CATALOG_STATUSES:
             raise HTTPException(400, "Unknown status filter")
-        counts = {
-            r["status"]: r["n"]
-            for r in db.rows(
-                "SELECT status,count(*) AS n FROM videos WHERE channel_id=? GROUP BY status",
-                (channel_id,),
-            )
-        }
+        counts = status_counts(db, "channel_id=?", [channel_id])
         where, args = "channel_id=?", [channel_id]
         if status:
             statuses = CATALOG_STATUSES[status]
@@ -284,9 +268,7 @@ def create_app(config: Config | None = None, *, start_workers: bool = True) -> F
     @application.post("/api/channels/{channel_id}/subscription")
     def subscribe(request: Request, channel_id: str, enabled: bool = Form(...)):
         db = database(request)
-        channel = db.channel(channel_id)
-        if channel is None:
-            raise HTTPException(404, "Channel not found")
+        channel = found(db.channel(channel_id), "Channel")
         if enabled and not channel["initialized"]:
             job_id = db.enqueue(
                 "channel",
@@ -303,24 +285,18 @@ def create_app(config: Config | None = None, *, start_workers: bool = True) -> F
 
     @application.post("/api/channels/{channel_id}/check")
     def check_channel(request: Request, channel_id: str):
-        record = database(request).channel(channel_id)
-        if record is None:
-            raise HTTPException(404, "Channel not found")
-        return {
-            "job_id": database(request).enqueue(
-                "check", {"url": record["url"]}, f"check:{channel_id}"
-            )
-        }
+        db = database(request)
+        record = found(db.channel(channel_id), "Channel")
+        return {"job_id": db.enqueue("check", {"url": record["url"]}, f"check:{channel_id}")}
 
     @application.get("/settings", response_class=HTMLResponse)
     def settings(request: Request):
         db = database(request)
-        cfg = request.app.state.config
         return render(
             request,
             "settings.html",
             options=json.dumps(db.setting("options", {}), indent=2),
-            schedule=db.setting("schedule", {"time": "04:00", "timezone": cfg.timezone}),
+            schedule=scheduler.schedule(db, request.app.state.config.timezone),
             supported=", ".join(OPTION_TYPES),
             versions={name: version(name) for name in ("nebula-to-jellyfin", "yt-dlp")},
         )
@@ -360,8 +336,7 @@ def create_app(config: Config | None = None, *, start_workers: bool = True) -> F
     @application.post("/api/videos/{video_id}/remove")
     def remove(request: Request, video_id: str):
         db = database(request)
-        if db.video(video_id) is None:
-            raise HTTPException(404, "Video not found")
+        found(db.video(video_id), "Video")
         if not db.remove(video_id):
             raise HTTPException(409, "Only failed or finished videos can be removed")
         return {"ok": True}
@@ -373,7 +348,7 @@ def create_app(config: Config | None = None, *, start_workers: bool = True) -> F
         channel: str = Form(""),
         q: str = Form("", max_length=200),
     ):
-        if action not in {"retry-errors", "remove-errors", "remove-done", "remove-queued"}:
+        if action not in ACTIONS:
             raise HTTPException(404, "Unknown action")
         return {"count": database(request).bulk(action, channel, q)}
 
@@ -397,8 +372,7 @@ def create_app(config: Config | None = None, *, start_workers: bool = True) -> F
     @application.post("/api/videos/{video_id}/retry")
     def retry(request: Request, video_id: str):
         db = database(request)
-        if db.video(video_id) is None:
-            raise HTTPException(404, "Video not found")
+        found(db.video(video_id), "Video")
         if not db.retry(video_id):
             raise HTTPException(409, "Only failed videos can be retried")
         return {"ok": True}
@@ -406,19 +380,14 @@ def create_app(config: Config | None = None, *, start_workers: bool = True) -> F
     @application.post("/api/jobs/{job_id}/retry")
     def retry_job(request: Request, job_id: int):
         db = database(request)
-        job = db.one("SELECT * FROM jobs WHERE id=?", (job_id,))
-        if job is None:
-            raise HTTPException(404, "Job not found")
+        job = found(db.one("SELECT * FROM jobs WHERE id=?", (job_id,)), "Job")
         if job["status"] != "error":
             raise HTTPException(409, "Only failed jobs can be retried")
         return {"job_id": db.enqueue(job["kind"], json.loads(job["payload"]), job["dedupe_key"])}
 
     @application.get("/api/jobs/{job_id}")
     def job_status(request: Request, job_id: int):
-        job = database(request).one("SELECT * FROM jobs WHERE id=?", (job_id,))
-        if job is None:
-            raise HTTPException(404, "Job not found")
-        return job
+        return found(database(request).one("SELECT * FROM jobs WHERE id=?", (job_id,)), "Job")
 
     @application.get("/api/downloads")
     def downloads(
@@ -433,12 +402,7 @@ def create_app(config: Config | None = None, *, start_workers: bool = True) -> F
             raise HTTPException(400, "Unknown status filter")
         db = database(request)
         where, args = downloads_filter(channel, q)
-        counts = {
-            r["status"]: r["n"]
-            for r in db.rows(
-                f"SELECT status,count(*) AS n FROM videos WHERE {where} GROUP BY status", args
-            )
-        }
+        counts = status_counts(db, where, args)
         statuses = DOWNLOAD_STATUSES[status]
         where += f" AND status IN ({','.join('?' * len(statuses))})"
         return {

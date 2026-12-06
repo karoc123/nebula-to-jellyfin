@@ -27,9 +27,6 @@ class Logger:
         if not message.startswith("[debug]"):
             log.info("%s", message)
 
-    def info(self, message):
-        log.info("%s", message)
-
     def warning(self, message):
         log.warning("%s", message)
 
@@ -66,8 +63,10 @@ def session(config: Config, options: dict):
 
 
 def fetch_info(config: Config, url: str, *, flat: bool = False) -> dict:
-    options = base_options(config)
-    options.update({"extract_flat": "in_playlist" if flat else False, "skip_download": True})
+    options = base_options(config) | {
+        "extract_flat": "in_playlist" if flat else False,
+        "skip_download": True,
+    }
     with session(config, options) as downloader:
         info = downloader.extract_info(url, download=False)
         if not info:
@@ -92,28 +91,23 @@ def download(config: Config, video: dict, work: Path, options: dict, progress, s
         percent = min(99, int(100 * state.get("downloaded_bytes", 0) / total)) if total else 0
         progress(percent)
 
-    parameters = base_options(config)
-    parameters.update(
-        {
-            "format": FORMAT,
-            "merge_output_format": "mp4",
-            "writesubtitles": True,
-            "subtitleslangs": ["en.*", "de.*"],
-            "subtitlesformat": "srt/vtt/best",
-        }
-    )
-    parameters.update(validate_options(options))
-    parameters.update(
-        {
-            "outtmpl": str(work / "video.%(ext)s"),
-            "continuedl": True,
-            "overwrites": False,
-            "skip_unavailable_fragments": False,
-            "updatetime": False,
-            "progress_hooks": [hook],
-            "postprocessors": [{"key": "FFmpegSubtitlesConvertor", "format": "srt"}],
-        }
-    )
+    # Later entries win: defaults, then user options, then what the application relies on.
+    parameters = {
+        **base_options(config),
+        "format": FORMAT,
+        "merge_output_format": "mp4",
+        "writesubtitles": True,
+        "subtitleslangs": ["en.*", "de.*"],
+        "subtitlesformat": "srt/vtt/best",
+        **validate_options(options),
+        "outtmpl": str(work / "video.%(ext)s"),
+        "continuedl": True,
+        "overwrites": False,
+        "skip_unavailable_fragments": False,
+        "updatetime": False,
+        "progress_hooks": [hook],
+        "postprocessors": [{"key": "FFmpegSubtitlesConvertor", "format": "srt"}],
+    }
     with session(config, parameters) as downloader:
         if downloader.download([video["url"]]) != 0:
             raise RuntimeError("yt-dlp download failed; see logs for details")

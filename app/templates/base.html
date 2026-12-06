@@ -24,7 +24,7 @@
 <div id="pause-banner" class="banner" {% if not paused %}hidden{% endif %}>
 <p><strong>Downloads paused.</strong> <span id="pause-reason">{{ paused.reason if paused }}</span>
 Since <time id="pause-time" data-time datetime="{{ paused.at if paused }}">{{ paused.at if paused }}</time>. Current work can finish; nothing new starts.</p>
-<button type="button" data-queue="resume">Resume downloads</button>
+<button type="button" data-action="/api/queue/resume">Resume downloads</button>
 </div>
 <main><p id="feedback" role="status"></p>{% block content %}{% endblock %}</main>
 </body>

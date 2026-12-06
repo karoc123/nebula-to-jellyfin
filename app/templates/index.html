@@ -2,7 +2,7 @@
 {% block content %}
 <div class="head"><div><h1>Downloads</h1><p class="sub" id="summary"></p></div>
 <div class="acts">
-<button type="button" id="pause-button" data-queue="pause" title="Current work can finish; nothing new starts." {% if paused %}hidden{% endif %}>Pause downloads</button>
+<button type="button" id="pause-button" data-action="/api/queue/pause" title="Current work can finish; nothing new starts." {% if paused %}hidden{% endif %}>Pause downloads</button>
 <button type="button" class="primary" data-import-open="video">Add downloads</button>
 </div></div>
 {% include "_import.html" %}

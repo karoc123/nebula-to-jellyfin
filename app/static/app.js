@@ -17,8 +17,8 @@ function timeNode(value, format = timeFormat) {
   node.title = value || "";
   return node;
 }
-function formatTimes(root = document) {
-  root.querySelectorAll("time[data-time], time[data-date]").forEach(node => {
+function formatTimes() {
+  document.querySelectorAll("time[data-time], time[data-date]").forEach(node => {
     let format = node.hasAttribute("data-date") ? dateFormat : timeFormat;
     // Schedule times are shown in the configured timezone, not the browser's.
     if (node.dataset.tz) {
@@ -209,30 +209,30 @@ async function refreshDownloads(version) {
     ? activeWork.map(currentWork) : [el("p", "Nothing is downloading right now.", "hint")]));
   const active = (counts.queued || 0) + (counts.downloading || 0) + (counts.publishing || 0);
   const total = Object.values(counts).reduce((sum, n) => sum + n, 0);
-  const shown = {"": total, active, done: counts.done || 0, error: counts.error || 0, queued: counts.queued || 0};
+  const shown = {"": total, active, done: counts.done || 0, error: counts.error || 0};
   document.querySelectorAll("[data-count]").forEach(node => { node.textContent = shown[node.dataset.count]; });
   const summary = [[counts.downloading, "downloading"], [counts.publishing, "publishing"], [counts.queued, "queued"], [counts.error, "failed"]]
     .filter(([n]) => n).map(([n, label]) => `${n} ${label}`);
   document.getElementById("summary").textContent = summary.length ? summary.join(", ") : (total ? "Nothing in progress" : "");
   document.querySelectorAll("[data-status]").forEach(node => node.setAttribute("aria-pressed", String(node.dataset.status === filters.status)));
   document.querySelectorAll("[data-bulk]").forEach(node => {
-    const key = node.dataset.bulk === "remove-done" ? "done" : (node.dataset.bulk === "remove-queued" ? "queued" : "error");
-    node.querySelector("span").textContent = shown[key];
-    node.disabled = !shown[key];
+    const n = counts[bulkStatus(node.dataset.bulk)] || 0;
+    node.querySelector("span").textContent = n;
+    node.disabled = !n;
   });
   const videos = document.getElementById("videos");
   const open = openDetails(videos);
   const rows = data.videos.map(video => videoRow(video, open));
   if (!data.videos.length) {
-    const row = el("li", undefined, "empty"); const cell = row;
-    row.dataset.empty = "downloads";
+    const cell = el("li", undefined, "empty");
+    cell.dataset.empty = "downloads";
     if (filters.status || filters.channel || filters.q) {
       cell.append("No downloads match these filters. ");
       const reset = el("button", "Reset filters"); reset.type = "button";
       reset.addEventListener("click", () => { filters.status = ""; filters.channel = ""; filters.q = ""; document.getElementById("search").value = ""; document.getElementById("channel-filter").value = ""; applyFilters(); });
       cell.append(reset);
     } else { cell.append("The download queue is empty. "); const link = el("a", "Add downloads"); link.href = "#urls"; link.addEventListener("click", () => openImport("video")); cell.append(link); }
-    rows.push(row);
+    rows.push(cell);
   }
   replaceRows(videos, rows);
   document.getElementById("page").textContent = data.total ? `${offset + 1}–${offset + data.videos.length} of ${data.total}` : "";
@@ -293,14 +293,10 @@ document.querySelectorAll("[data-form]").forEach(form => form.addEventListener("
 document.querySelectorAll("[data-action]").forEach(node => node.addEventListener("click", async () => {
   const data = new FormData(); if (node.dataset.enabled) data.set("enabled", node.dataset.enabled);
   node.disabled = true;
-  try { await action(node.dataset.action, data); feedback("Work queued."); window.location.reload(); }
+  try { await action(node.dataset.action, data); window.location.reload(); }
   catch (error) { feedback(error.message); node.disabled = false; }
 }));
-document.querySelectorAll("[data-queue]").forEach(node => node.addEventListener("click", async () => {
-  node.disabled = true;
-  try { await action(`/api/queue/${node.dataset.queue}`); window.location.reload(); }
-  catch (error) { feedback(error.message); node.disabled = false; }
-}));
+const bulkStatus = action => ({"remove-done": "done", "remove-queued": "queued"})[action] || "error";
 const BULK = {
   "retry-errors": n => `Retry ${n} failed downloads?`,
   "remove-errors": n => `Remove ${n} failed downloads from this list? They return to the channel catalog and can be selected again.`,
@@ -308,7 +304,7 @@ const BULK = {
   "remove-queued": n => `Remove ${n} queued downloads from this list? They return to the channel catalog and can be selected again.`,
 };
 document.querySelectorAll("[data-bulk]").forEach(node => node.addEventListener("click", async () => {
-  const n = node.dataset.bulk === "remove-done" ? counts.done : (node.dataset.bulk === "remove-queued" ? counts.queued : counts.error);
+  const n = counts[bulkStatus(node.dataset.bulk)];
   if (!window.confirm(BULK[node.dataset.bulk](n || 0))) return;
   const body = new FormData(); body.set("channel", filters.channel); body.set("q", filters.q);
   node.disabled = true;

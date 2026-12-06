@@ -16,18 +16,19 @@ AUTHORIZATION_URL = "https://users.api.nebula.app/api/v1/authorization/"
 TOKEN_COOKIE = "nebula_auth.apiToken"
 
 
-def cookie_token(path: Path) -> str:
-    """Return the Nebula API token stored in a Netscape cookie file."""
+def cookies(path: Path | str) -> list:
+    """Return the Nebula cookies stored in a Netscape cookie file."""
     jar = MozillaCookieJar(path)
     try:
         jar.load(ignore_discard=True, ignore_expires=True)
     except (LoadError, ValueError) as exc:
         raise ValueError("Expected a Netscape cookie file") from exc
-    for cookie in jar:
-        if cookie.name == TOKEN_COOKIE and cookie.domain.lstrip(".") in {
-            "nebula.tv",
-            "www.nebula.tv",
-        }:
+    return [c for c in jar if c.domain.lstrip(".") in {"nebula.tv", "www.nebula.tv"}]
+
+
+def cookie_token(path: Path) -> str:
+    for cookie in cookies(path):
+        if cookie.name == TOKEN_COOKIE:
             return cookie.value
     raise ValueError("Cookie file has no Nebula authentication token")
 

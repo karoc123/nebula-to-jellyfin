@@ -29,7 +29,7 @@
 [hidden] { display: none !important; }
 html { overflow-wrap: anywhere; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 var(--sans); -webkit-font-smoothing: antialiased; }
-:where(h1, h2, h3, p, ul, pre, fieldset) { margin: 0; }
+:where(h1, h2, p, ul, pre, fieldset) { margin: 0; }
 ul { padding: 0; list-style: none; }
 a { color: inherit; }
 a, button, input, select, textarea, summary { touch-action: manipulation; }
@@ -65,8 +65,7 @@ main { padding-block: 32px 56px; }
 h1 { font-size: 26px; font-weight: 650; line-height: 1.15; letter-spacing: -.02em; text-wrap: balance; }
 h2 { font-size: 15px; font-weight: 600; }
 .sub { margin-top: 4px; color: var(--text2); }
-.meta, .hint, small { color: var(--text3); font-size: 13px; }
-small { display: block; }
+.meta, .hint { color: var(--text3); font-size: 13px; }
 .acts, .row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
 .acts { gap: 8px; }
 .crumbs { margin-bottom: 16px; color: var(--text3); font-size: 13px; }
@@ -122,7 +121,6 @@ summary::-webkit-details-marker { display: none; }
 .state.wait i, .cookie-state i { box-shadow: inset 0 0 0 1.5px currentColor; }
 .state.wait i { color: var(--text3); }
 .state.ok i { background: var(--ok); }
-.state.warn i { background: var(--warn); }
 .state.err, a.state.err { color: var(--err); }
 .state.err i, .cookie-state.missing i { background: var(--err); box-shadow: none; }
 a.state { text-decoration: none; }
