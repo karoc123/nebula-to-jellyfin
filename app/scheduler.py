@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-import json
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from .config import validate_schedule
-from .db import Database, now
+from .db import Database
 
 
 def schedule_window(current: datetime, at: str, timezone: str) -> tuple[datetime, datetime]:
@@ -43,21 +42,9 @@ def tick(db: Database, timezone: str, current: datetime | None = None) -> None:
     current = current or datetime.now(UTC)
     schedule = db.setting("schedule", {"time": "04:00", "timezone": timezone})
     due, _ = schedule_window(current, schedule["time"], schedule["timezone"])
-    with db.connect() as conn:
-        conn.execute("BEGIN IMMEDIATE")
-        row = conn.execute("SELECT value FROM settings WHERE key='last_scheduled'").fetchone()
-        if row and datetime.fromisoformat(json.loads(row["value"])) >= due:
-            return
-        stamp = now()
-        for channel in conn.execute("SELECT * FROM channels WHERE subscribed=1 AND initialized=1"):
-            payload = json.dumps({"url": channel["url"]})
-            conn.execute(
-                "INSERT OR IGNORE INTO jobs(kind,payload,dedupe_key,created_at,updated_at) "
-                "VALUES('check',?,?,?,?)",
-                (payload, f"check:{channel['id']}", stamp, stamp),
-            )
-        conn.execute(
-            "INSERT INTO settings VALUES('last_scheduled',?) "
-            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-            (json.dumps(due.isoformat()),),
-        )
+    last = db.setting("last_scheduled")
+    if last and datetime.fromisoformat(last) >= due:
+        return
+    # A crash between these two statements repeats the checks once; jobs are deduplicated.
+    enqueue_checks(db)
+    db.set_setting("last_scheduled", due.isoformat())

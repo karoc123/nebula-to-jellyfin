@@ -268,30 +268,6 @@ async function refreshJobs() {
   document.getElementById("jobs-next").disabled = data.jobs.length < JOB_PAGE;
 }
 
-async function refreshUpdates() {
-  const response = await fetch("/api/status", {cache: "no-store"});
-  if (!response.ok) throw new Error("Could not load status");
-  const data = await response.json();
-  showPause(data.paused);
-  const updates = document.getElementById("updates");
-  if (updates.contains(document.activeElement)) return;
-  const open = new Set([...updates.querySelectorAll("[data-component]")].filter(node => node.querySelector("details[open]")).map(node => node.dataset.component));
-  const UPDATE = {current: ["ok", "Current"], available: ["warn", "Update available"], unknown: ["wait", "Unknown"]};
-  const table = el("table"), head = el("tr"), body = el("tbody");
-  for (const label of ["Component", "Installed", "Latest", "Status", "Last check"]) head.append(el("th", label));
-  table.append(el("thead"), body); table.tHead.append(head);
-  for (const item of data.updates) {
-    const row = el("tr"); row.dataset.component = item.component;
-    const [tone, label] = UPDATE[item.status] || ["wait", item.status];
-    const state = el("td"); const dot = el("span", undefined, `state ${tone}`); dot.append(el("i"), label); state.append(dot);
-    if (item.error) { const detail = errorDetails(item.error); detail.open = open.has(item.component); state.append(detail); }
-    const checked = el("td", undefined, "mono"); checked.append(item.succeeded_at ? timeNode(item.succeeded_at) : "never");
-    row.append(el("td", item.component), el("td", item.installed, "mono"), el("td", item.latest || "unknown", "mono"), state, checked);
-    body.append(row);
-  }
-  updates.replaceChildren(table);
-}
-
 async function refresh() {
   if (refreshing) { refreshPending = true; return; }
   refreshing = true;
@@ -299,7 +275,6 @@ async function refresh() {
   try {
     if (document.getElementById("videos")) await refreshDownloads(version);
     if (document.getElementById("jobs")) await refreshJobs();
-    if (document.getElementById("updates")) await refreshUpdates();
   } catch (error) { feedback(error.message); }
   finally {
     refreshing = false;
@@ -457,7 +432,7 @@ if (document.getElementById("jobs")) {
   document.getElementById("jobs-next").onclick = () => { jobOffset += JOB_PAGE; refresh(); };
 }
 formatTimes();
-if (document.getElementById("videos") || document.getElementById("jobs") || document.getElementById("updates")) {
+if (document.getElementById("videos") || document.getElementById("jobs")) {
   refresh();
   setInterval(refresh, 2500);
 }

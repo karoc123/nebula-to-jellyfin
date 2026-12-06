@@ -38,7 +38,7 @@ class Logger:
 
 
 def base_options(config: Config) -> dict:
-    options = {
+    return {
         "logger": Logger(),
         "noprogress": True,
         "quiet": True,
@@ -49,7 +49,6 @@ def base_options(config: Config) -> dict:
         "noplaylist": True,
         "mark_watched": False,
     }
-    return options
 
 
 @contextmanager
@@ -110,7 +109,6 @@ def download(config: Config, video: dict, work: Path, options: dict, progress, s
             "continuedl": True,
             "overwrites": False,
             "skip_unavailable_fragments": False,
-            "writeinfojson": True,
             "updatetime": False,
             "progress_hooks": [hook],
             "postprocessors": [{"key": "FFmpegSubtitlesConvertor", "format": "srt"}],

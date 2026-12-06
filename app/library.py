@@ -166,11 +166,6 @@ def publish(config: Config, video: dict, channel: dict, work: Path) -> Path:
         },
         video["id"],
     )
-    info = work / "video.info.json"
-    if info.exists():
-        metadata = config.data_dir / "metadata"
-        metadata.mkdir(exist_ok=True)
-        atomic_bytes(metadata / f"{video['id']}.json", info.read_bytes())
     if not target.exists():
         if not source.exists() or source.stat().st_size != receipt["size"]:
             raise RuntimeError("Completed media is missing or changed")

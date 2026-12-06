@@ -219,13 +219,6 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 2px; }
 .more > :not(summary) { margin-top: 12px; }
 .more p { color: var(--text3); font-size: 13px; }
 .more p + p { margin-top: 6px; }
-.scroll { overflow-x: auto; }
-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-th { padding: 0 12px 8px 0; color: var(--text3); font-weight: 500; text-align: left; }
-td { padding: 10px 12px 10px 0; border-top: 1px solid var(--line); vertical-align: top; }
-td.mono { white-space: nowrap; }
-td .err { margin-top: 0; }
-
 /* Logs */
 pre#log { height: 65vh; padding: 16px; border-radius: 10px; font-size: 12.5px; line-height: 1.7; overflow: auto; }
 

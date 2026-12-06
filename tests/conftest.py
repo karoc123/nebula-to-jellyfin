@@ -69,7 +69,6 @@ def download(monkeypatch):
         calls.append(options)
         (work / "video.mp4").write_bytes(b"completed media")
         (work / "video.en.srt").write_text("1\n00:00:00,000 --> 00:00:02,000\nExample\n")
-        (work / "video.info.json").write_text('{"id":"video-123"}')
         progress(90)
 
     monkeypatch.setattr("app.ytdlp.download", fake)

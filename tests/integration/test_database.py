@@ -29,8 +29,8 @@ def test_upgrade_preserves_records(config, tmp_path):
     assert db.setting("preserved") == {"value": "before upgrade"}
     assert db.video("id")["target_path"] == "stable.mp4"
     assert db.video("id")["status"] == "done"
-    assert db.one("PRAGMA user_version")["user_version"] == 4
-    assert db.rows("SELECT * FROM update_cache") == []
+    assert db.one("PRAGMA user_version")["user_version"] == 5
+    assert db.one("SELECT 1 FROM sqlite_master WHERE name='update_cache'") is None
     assert db.channel("probe")["image_url"] == "https://example.org/avatar.jpg"
     assert db.channel("probe")["banner_url"] is None
     assert db.video("id")["dismissed"] == 0

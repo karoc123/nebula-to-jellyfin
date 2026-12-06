@@ -133,9 +133,7 @@ class Worker:
                 )
                 if self.stop.is_set():
                     return
-                receipt = library.prepare_receipt(work)
-            else:
-                receipt = json.loads(receipt_path.read_text())
+            receipt = library.prepare_receipt(work)
             if not video["target_path"]:
                 target = video["path_stem"] + Path(receipt["media"]).suffix.lower()
                 self.db.update_video(identity, target_path=target, status="publishing")

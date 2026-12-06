@@ -16,7 +16,6 @@ from app.worker import Worker
         "/activity",
         "/settings",
         "/logs",
-        "/api/status",
         "/api/downloads",
         "/api/channels",
         "/api/jobs",
@@ -167,15 +166,9 @@ def test_instance_lock(client, config):
             pass
 
 
-def test_logs_and_versions(client, monkeypatch):
-    assert client.get("/api/logs").status_code == 200
-    status = client.get("/api/status").json()
-    assert {row["component"] for row in status["updates"]} == {"application", "yt-dlp"}
-    assert all(row["status"] == "unknown" for row in status["updates"])
+def test_logs_and_versions(client):
     assert "Application started" in client.get("/api/logs").text
-    assert 'data-action="/api/updates/check"' in client.get("/settings").text
-    monkeypatch.setattr("app.updates.fetch_release", lambda repo: "0.3.0")
-    assert client.post("/api/updates/check").status_code == 200
+    assert "yt-dlp" in client.get("/settings").text
 
 
 @pytest.mark.parametrize(
@@ -312,13 +305,13 @@ def test_remove_single_video(client):
 
 
 def test_pause_and_resume(client):
-    assert client.get("/api/status").json()["paused"] is None
+    assert client.get("/api/downloads").json()["paused"] is None
     assert 'id="pause-banner" class="banner" hidden' in client.get("/").text
     assert client.post("/api/queue/pause").status_code == 200
     assert client.get("/api/downloads").json()["paused"]["reason"] == "Paused manually"
     assert "Paused manually" in client.get("/channels").text
     assert client.post("/api/queue/resume").status_code == 200
-    assert client.get("/api/status").json()["paused"] is None
+    assert client.get("/api/downloads").json()["paused"] is None
 
 
 def test_clear_and_prune_jobs(client):

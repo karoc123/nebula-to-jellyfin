@@ -82,7 +82,6 @@ def test_publish_sidecars_and_stable_paths(config, db, worker, video, download):
     show = target.parent.parent / "tvshow.nfo"
     assert ET.parse(show).getroot().findtext("lockdata") == "false"
     assert target.with_suffix(".en.srt").exists()
-    assert (config.data_dir / "metadata" / f"{video['id']}.json").exists()
     assert len(download) == 1
     assert not (config.work_dir / video["id"]).exists()
     assert not worker.step()

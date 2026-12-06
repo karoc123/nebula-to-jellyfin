@@ -98,7 +98,7 @@ docker compose pull
 docker compose up -d
 ```
 
-Settings shows application and yt-dlp update availability separately. Both are installed through new container images.
+Settings shows the installed application and yt-dlp versions. Both are updated through new container images.
 
 For a backup, run `docker compose stop`, copy both `state/` and `media/`, then run `docker compose start`. Include the unfinished files under `.nebula-work`. Protect the backup because it contains cookies. Restore both directories from the same backup with the matching image version; older images cannot use a newer database schema.
 
@@ -113,7 +113,6 @@ View container logs with `docker compose logs -f`, or open **Logs** in the UI.
 | Download failed | Expand Error details, fix the cause and click Retry |
 | Downloads paused | Media storage was unreachable; fix the mount, then click Resume downloads |
 | New videos do not appear in Jellyfin | Check its folder mapping and NFO reader, then scan the library |
-| Update status is unknown | The release check could not complete; downloads continue normally |
 
 ### Permission denied
 
@@ -176,15 +175,5 @@ DATA_DIR="$PWD/state" MEDIA_DIR="$PWD/dev-media" uv run uvicorn app.main:app --p
 ```
 
 Use one application process. Database migrations run automatically before work starts. Dependencies are locked in `uv.lock`.
-
-To check container startup and Jellyfin compatibility in isolated test libraries:
-
-```sh
-docker build -t nebula-verification .
-python3 tools/container_probe.py --image nebula-verification
-uv run python tools/jellyfin_probe.py
-```
-
-GitHub Actions execution and arm64 runtime verification remain outstanding before the first release.
 
 MIT licensed; see [LICENSE](LICENSE).

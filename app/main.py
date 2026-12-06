@@ -8,6 +8,7 @@ import tempfile
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from http.cookiejar import LoadError, MozillaCookieJar
+from importlib.metadata import version
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from threading import Event, Lock, Thread
@@ -22,9 +23,8 @@ from fastapi.responses import (
 )
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from packaging.version import Version
 
-from . import ingest, library, scheduler, updates, worker
+from . import ingest, library, scheduler, worker
 from .config import OPTION_TYPES, Config, validate_options, validate_schedule
 from .db import DOWNLOAD_STATUSES, JOB_RETENTION, Database, downloads_filter, like
 
@@ -99,7 +99,6 @@ def create_app(config: Config | None = None, *, start_workers: bool = True) -> F
                     try:
                         scheduler.tick(database, cfg.timezone)
                         database.prune_jobs()
-                        updates.check(database)
                     except Exception:
                         log.exception("Maintenance iteration failed")
                     stop.wait(30)
@@ -323,6 +322,7 @@ def create_app(config: Config | None = None, *, start_workers: bool = True) -> F
             options=json.dumps(db.setting("options", {}), indent=2),
             schedule=db.setting("schedule", {"time": "04:00", "timezone": cfg.timezone}),
             supported=", ".join(OPTION_TYPES),
+            versions={name: version(name) for name in ("nebula-to-jellyfin", "yt-dlp")},
         )
 
     @application.post("/settings")
@@ -337,16 +337,8 @@ def create_app(config: Config | None = None, *, start_workers: bool = True) -> F
             validate_schedule(at, timezone)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
-        with database(request).connect() as conn:
-            for key, value in [
-                ("options", parsed),
-                ("schedule", {"time": at, "timezone": timezone}),
-            ]:
-                conn.execute(
-                    "INSERT INTO settings VALUES(?,?) "
-                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                    (key, json.dumps(value)),
-                )
+        database(request).set_setting("options", parsed)
+        database(request).set_setting("schedule", {"time": at, "timezone": timezone})
         return RedirectResponse("/settings?saved=1", 303)
 
     @application.post("/settings/cookies")
@@ -428,34 +420,6 @@ def create_app(config: Config | None = None, *, start_workers: bool = True) -> F
             raise HTTPException(404, "Job not found")
         return job
 
-    @application.get("/api/status")
-    def status(request: Request):
-        db = database(request)
-        cached = {r["component"]: r for r in db.rows("SELECT * FROM update_cache")}
-        versions = []
-        for name, version in updates.installed().items():
-            record = cached.get(
-                name, {"component": name, "latest": None, "status": "unknown", "succeeded_at": None}
-            )
-            if record.get("installed") != version:
-                latest = record.get("latest")
-                if latest:
-                    try:
-                        is_newer = Version(latest) > Version(version)
-                        record["status"] = "available" if is_newer else "current"
-                    except Exception:
-                        record["status"] = "unknown"
-                else:
-                    record["status"] = "unknown"
-            record["installed"] = version
-            versions.append(record)
-        return {"updates": versions, "paused": db.setting("paused")}
-
-    @application.post("/api/updates/check")
-    def check_updates(request: Request):
-        updates.check(database(request), force=True)
-        return {"ok": True}
-
     @application.get("/api/downloads")
     def downloads(
         request: Request,
@@ -520,7 +484,7 @@ def create_app(config: Config | None = None, *, start_workers: bool = True) -> F
     @application.get("/api/health")
     def health(request: Request):
         database(request).one("SELECT 1")
-        return {"ok": True, **updates.installed()}
+        return {"ok": True}
 
     return application
 

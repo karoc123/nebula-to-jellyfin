@@ -39,8 +39,7 @@
 </section>
 </form>
 <section class="set">
-<div><h2>Versions and updates</h2><p>Checks run in the background at most daily. Install updates by pulling a new container image. An upstream yt-dlp update may precede an application image containing it.</p></div>
-<div class="stack"><div class="scroll" id="updates"></div>
-<div class="row"><button type="button" data-action="/api/updates/check">Check for updates now</button></div></div>
+<div><h2>Versions</h2><p>Install updates by pulling a new container image.</p></div>
+<div class="stack">{% for name, value in versions.items() %}<p>{{ name }} <span class="mono">{{ value }}</span></p>{% endfor %}</div>
 </section>
 {% endblock %}
